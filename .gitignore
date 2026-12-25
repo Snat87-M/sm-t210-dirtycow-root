@@ -9,3 +9,6 @@ dist/efs.img
 dist/nvm.img
 dist/p10*.bin
 dist/p10*.img
+# artefactos de release (se adjuntan al release, no al repo)
+dist/*.zip
+dist/*.bundle
