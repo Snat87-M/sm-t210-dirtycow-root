@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SM-T210 — uid=0 on Android 4.4.2 without Odin</title>
+<meta name="description" content="Real root (uid=0) on a Samsung Galaxy Tab 3 7.0 WiFi SM-T210 running Android 4.4.2: Dirty COW (CVE-2016-5195) plus ctl.start dumpstate, SELinux policy analysis, TWRP build and eMMC wear diagnosis.">
+<meta property="og:title" content="SM-T210 — uid=0 on Android 4.4.2 without Odin">
+<meta property="og:description" content="Dirty COW + ctl.start dumpstate → u:r:init:s0. TWRP 2.8.1.0 included.">
+<meta property="og:image" content="https://snat87-m.github.io/sm-t210-dirtycow-root/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --line:#30363d; --fg:#e6edf3;
+    --mut:#8b949e; --grn:#3fb950; --amb:#d29922; --red:#f85149; --blu:#58a6ff;
+    --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+       font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:900px;margin:0 auto;padding:0 24px}
+  a{color:var(--blu);text-decoration:none}
+  a:hover{text-decoration:underline}
+  code,pre{font-family:var(--mono)}
+  code{background:#1f2630;padding:.12em .4em;border-radius:5px;font-size:.9em}
+  header{border-bottom:1px solid var(--line);padding:56px 0 40px;position:relative;overflow:hidden}
+  header:before{content:"";position:absolute;inset:0;
+    background:radial-gradient(700px 300px at 15% -20%,rgba(63,185,80,.13),transparent 70%);}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:22px}
+  .chip{font:600 12px/1 var(--mono);letter-spacing:.04em;padding:7px 10px;
+        border:1px solid var(--line);border-radius:999px;color:var(--mut)}
+  .chip.g{color:var(--grn);border-color:#238636}
+  .chip.a{color:var(--amb);border-color:#9e6a03}
+  .chip.r{color:var(--red);border-color:#8e1519}
+  h1{font:700 84px/1 var(--mono);margin:0 0 6px;color:var(--grn);letter-spacing:-2px}
+  .sub{font-size:26px;font-weight:700;margin:0 0 14px}
+  .lead{color:var(--mut);max-width:70ch;margin:0 0 26px}
+  .links{display:flex;flex-wrap:wrap;gap:10px}
+  .btn{display:inline-block;padding:9px 15px;border:1px solid var(--line);border-radius:8px;
+       font:600 14px/1 var(--mono);color:var(--fg)}
+  .btn.p{border-color:#238636;background:#0f2d16;color:#7ee787}
+  section{padding:44px 0;border-bottom:1px solid var(--line)}
+  h2{font:700 22px/1.3 var(--mono);margin:0 0 6px;letter-spacing:-.3px}
+  h2 span{color:var(--grn)}
+  .note{color:var(--mut);margin:0 0 22px;font-size:15px}
+  .steps{display:grid;gap:12px}
+  .step{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;
+        display:grid;grid-template-columns:34px 1fr;gap:14px;align-items:start}
+  .step .n{font:700 14px/34px var(--mono);text-align:center;width:34px;height:34px;
+           border-radius:50%;background:#0f2d16;color:var(--grn);border:1px solid #238636}
+  .step h3{margin:0 0 6px;font:700 16px/1.3 var(--mono)}
+  .step p{margin:0;color:var(--mut);font-size:15px}
+  .step code{background:#0b0f14}
+  table{width:100%;border-collapse:collapse;font-size:14.5px}
+  th,td{text-align:left;padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font:600 12px/1 var(--mono);letter-spacing:.05em;color:var(--mut);text-transform:uppercase}
+  td code{font-size:.86em}
+  .ok{color:var(--grn);font-weight:700}
+  .no{color:var(--red);font-weight:700}
+  pre{background:#0b0f14;border:1px solid var(--line);border-radius:10px;padding:16px;
+      overflow:auto;font-size:13.5px;line-height:1.55;color:#c9d1d9}
+  pre .c{color:var(--mut)}
+  pre .g{color:var(--grn)}
+  details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:0 16px}
+  summary{cursor:pointer;padding:14px 0;font:700 15px/1.3 var(--mono)}
+  details[open] summary{border-bottom:1px solid var(--line);margin-bottom:14px}
+  footer{padding:34px 0 60px;color:var(--mut);font-size:14px}
+  .kbd{font:600 12px/1 var(--mono);border:1px solid var(--line);border-bottom-width:2px;
+       border-radius:5px;padding:3px 6px;color:var(--fg)}
+  @media(max-width:640px){h1{font-size:58px}.sub{font-size:20px}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <div class="chips">
+      <span class="chip">SM-T210 · lt02wifi</span>
+      <span class="chip">Android 4.4.2 · KOT49H.T210XXBPA1</span>
+      <span class="chip r">CVE-2016-5195</span>
+      <span class="chip a">SELinux enforcing</span>
+      <span class="chip g">TWRP 2.8.1.0</span>
+    </div>
+    <h1>uid=0</h1>
+    <p class="sub">real root on Android 4.4.2 — no Odin, no custom recovery, no unlocked bootloader</p>
+    <p class="lead">Odin answered <code>RES OK</code> on every flash and the tablet never changed.
+    This is how we got root anyway, from <code>adb shell</code>, in RAM only — and the proof that
+    the eMMC, not the bootloader, was the thing refusing to write.</p>
+    <div class="links">
+      <a class="btn p" href="https://github.com/Snat87-M/sm-t210-dirtycow-root">Repository</a>
+      <a class="btn" href="https://github.com/Snat87-M/sm-t210-dirtycow-root/releases/latest">Release</a>
+      <a class="btn" href="https://github.com/Snat87-M/sm-t210-dirtycow-root/blob/main/README.es.md">Español</a>
+    </div>
+  </div>
+</header>
+
+<section>
+  <div class="wrap">
+    <h2><span>01</span> — the chain</h2>
+    <p class="note">Four steps, each one verified on the device.</p>
+    <div class="steps">
+      <div class="step"><div class="n">1</div><div>
+        <h3>Dirty COW rewrites <code>/system/bin/dumpstate</code></h3>
+        <p>Two-thread race: <code>madvise(MADV_DONTNEED)</code> on a private mapping while
+        <code>write()</code> hits <code>/proc/self/mem</code>. Single-thread variants never win;
+        with the race it lands in about a second. The target is a real binary (50,516 B, mode 0755),
+        not a symlink to <code>toolbox</code>.</p>
+      </div></div>
+      <div class="step"><div class="n">2</div><div>
+        <h3><code>setprop ctl.start dumpstate</code></h3>
+        <p>On Android 4.4 property access is gated by a hardcoded table in <code>init</code> that
+        compares the caller <b>uid</b> — which is why <code>persist.sys.*</code> fails as
+        <code>shell</code> even though <code>shell</code> is unconfined. But
+        <code>control_perms[]</code> whitelists <code>dumpstate</code> for <code>AID_SHELL</code>,
+        so the shell <i>can</i> start a root service.</p>
+      </div></div>
+      <div class="step"><div class="n">3</div><div>
+        <h3>the service stays in <code>u:r:init:s0</code></h3>
+        <p><code>service dumpstate</code> declares no <code>user</code> line, so it runs as uid 0,
+        and there is <b>no</b> <code>type_transition init → dumpstate_exec</code> in the policy, so
+        the child keeps <code>init</code>'s context instead of dropping into a sandboxed domain.</p>
+      </div></div>
+      <div class="step"><div class="n">4</div><div>
+        <h3><code>init</code> is <code>unconfineddomain</code></h3>
+        <p>The policy grants <code>allow unconfineddomain dev_type:blk_file write</code>, and
+        <code>block_device</code> carries the <code>dev_type</code> attribute. Result: raw block
+        access to <code>/dev/block/mmcblk0p10</code> from a process that started as
+        <code>adb shell</code>.</p>
+      </div></div>
+    </div>
+    <pre><span class="c">$ adb shell cat /data/local/tmp/root.log</span>
+ctx=<span class="g">u:r:init:s0</span>
+euid=<span class="g">0</span>
+img_fd=3
+p10_fd=4
+escritos=<span class="g">7294976</span>
+FIN</pre>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2><span>02</span> — what worked, what did not</h2>
+    <p class="note">Same device, same session. The right column is the reason, not a guess.</p>
+    <table>
+      <thead><tr><th>Goal</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td>Root <code>uid=0</code> without flashing</td><td class="ok">done — domain <code>u:r:init:s0</code></td></tr>
+        <tr><td>TWRP 2.8.1.0 built on the exact stock kernel</td><td class="ok">done — 7,294,976 B image</td></tr>
+        <tr><td>Write the recovery partition from Android</td><td class="ok">the <code>dd</code> reaches the block layer</td></tr>
+        <tr><td>Make it survive a reboot</td><td class="no">no — the eMMC never programs the blocks</td></tr>
+        <tr><td>Install a ROM</td><td class="no">impossible on this unit (hardware)</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2><span>03</span> — vectors that were ruled out</h2>
+    <p class="note">Eleven dead ends, each with the datum that killed it. So nobody repeats the afternoon.</p>
+    <details>
+      <summary>Show the table</summary>
+      <table>
+        <thead><tr><th>Vector</th><th>Why not</th></tr></thead>
+        <tbody>
+          <tr><td><code>persist.sys.*</code> / <code>ro.*</code> via <code>setprop</code></td><td><code>property_perms[]</code> needs <code>AID_SYSTEM</code>, or the property is immutable</td></tr>
+          <tr><td><code>service.adb.root</code> → <code>restart adbd</code></td><td>the trigger only exists in <code>init_charging.rc</code> and <code>lpm.rc</code>, not imported on a normal boot</td></tr>
+          <tr><td><code>/sbin/adbd</code> (root, <code>class core</code>)</td><td><code>ls /sbin</code> → permission denied, cannot be <code>mmap</code>ed</td></tr>
+          <tr><td><code>core_pattern</code></td><td>it is <code>core</code>, not <code>|/system/bin/debuggerd</code></td></tr>
+          <tr><td><code>/data/local.prop</code></td><td>the <code>init</code> binary does not contain that string</td></tr>
+          <tr><td><code>run-as</code></td><td><code>-rwxr-x--- root shell</code>, no setuid bit</td></tr>
+          <tr><td><code>service console /system/bin/sh</code></td><td>gated on <code>ro.debuggable=1</code></td></tr>
+          <tr><td><code>/system/bin/umount</code> (<code>exec</code> from init)</td><td>symlink to <code>toolbox</code>; overwriting it breaks every applet</td></tr>
+          <tr><td><code>mainlog</code> / <code>radiolog</code></td><td>run as <code>user radio</code>, no <code>blk_file</code> access</td></tr>
+          <tr><td><code>fsck_msdos</code> through vold</td><td>needs a microSD</td></tr>
+          <tr><td><code>sgdisk</code> / <code>mkdosfs</code></td><td>not present in this firmware</td></tr>
+        </tbody>
+      </table>
+    </details>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2><span>04</span> — why the tablet could not be flashed</h2>
+    <p class="note">The bootloader was innocent. The storage was not.</p>
+    <table>
+      <thead><tr><th>Test</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td>CSD register</td><td><code>d02701320f5903fff6dbffef8e406000</code> → byte 14 <code>0x60</code> → <b>PERM_WRITE_PROTECT=1</b> (healthy: <code>0x40</code>)</td></tr>
+        <tr><td>Odin to p9 / p10</td><td><code>RES OK</code>, <code>succeed 1</code>, contents unchanged — proven with marker payloads inside <code>boot.img</code></td></tr>
+        <tr><td><code>dd</code> from root to p10</td><td>7,294,976 B written, immediate read-back has a different MD5 <b>and it changes between runs</b></td></tr>
+        <tr><td>Read-back speed</td><td>4 KB in 21 ms (195 KB/s) against 33 MB/s on write → MMC driver retries</td></tr>
+        <tr><td><code>/data</code></td><td>wiped on every reboot</td></tr>
+      </tbody>
+    </table>
+    <p class="note" style="margin-top:18px">Verdict: eMMC reball or board swap. The backups that matter
+    are <code>p6</code> (EFS: IMEI/MAC) and <code>p12</code> (NVM), and they die on the first reboot —
+    pull them in the same boot you create them.</p>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2><span>05</span> — reproduce it</h2>
+    <p class="note">Three steps. Everything stays in RAM; a reboot puts <code>dumpstate</code> back.</p>
+    <pre><span class="c"># tools</span>
+adb push dist/dirtycow3_arm /data/local/tmp/dirtycow3
+adb push dist/root_exec    /data/local/tmp/root_exec
+adb push dist/cmd.sh       /data/local/tmp/cmd.sh
+adb shell chmod 755 /data/local/tmp/dirtycow3 /data/local/tmp/root_exec /data/local/tmp/cmd.sh
+
+<span class="c"># overwrite the binary in the page cache and fire the service</span>
+adb shell /data/local/tmp/dirtycow3 /system/bin/dumpstate /data/local/tmp/root_exec 120
+adb shell setprop ctl.stop dumpstate
+adb shell setprop ctl.start dumpstate
+
+<span class="c"># collect what root wrote</span>
+adb shell /system/bin/sleep 8
+adb pull /data/local/tmp/cmd.out</pre>
+    <p class="note"><code>root_exec</code> runs <code>/system/bin/sh /data/local/tmp/cmd.sh</code> after
+    <code>setuid(0)</code>. Edit that script and you have a root shell by proxy on a locked 4.4 device.</p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <p>MIT for the scripts and docs · TWRP image keeps GPLv3 and embeds Samsung's stock kernel ·
+    Dirty COW is CVE-2016-5195, found by Phil Oester.</p>
+    <p>Work done on a personal device for diagnostics and recovery. No device identity data is published.</p>
+  </div>
+</footer>
+
+</body>
+</html>
