@@ -12,3 +12,15 @@ dist/p10*.img
 # artefactos de release (se adjuntan al release, no al repo)
 dist/*.zip
 dist/*.bundle
+# ruido de build
+__pycache__/
+*.pyc
+# binarios compilados en .build (los definitivos viven en dist/)
+.build/dirtycow_arm
+.build/dirtycow2_arm
+.build/dirtycow3_arm
+.build/root_exec
+.build/root_payload
+.build/root_payload2
+.build/setprop2
+.build/su_payload
