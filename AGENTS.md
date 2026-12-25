@@ -170,3 +170,25 @@ Vectores **descartados** con datos, para no repetirlos:
 
 Utilidad de analisis: `sepolicy.bin` y `property_contexts.txt` volcados del equipo
 se consultan con `sesearch`/`seinfo` (setools) en el sandbox.
+
+## Repositorio publicado
+
+El trabajo vive en `https://github.com/Snat87-M/sm-t210-dirtycow-root` (publico,
+MIT para scripts y docs). Landing en GitHub Pages desde `main:/docs`:
+`https://snat87-m.github.io/sm-t210-dirtycow-root/`. Release `v1.0.0` con la
+imagen TWRP, el zip de herramientas y `SHA256SUMS.txt` como assets.
+
+Notas de proceso utiles para futuras sesiones:
+
+- El `GITHUB_TOKEN` del entorno es un **token de instalacion de app**: solo ve los
+  repos donde la app esta instalada y **no puede crear repos** (`Resource not
+  accessible by integration`). Para crear/pushear hace falta el secreto `GH_PAT`
+  (PAT clasico con scope `repo`). Los secretos se inyectan **al iniciar** la
+  conversacion: si se anaden a mitad, no aparecen hasta la siguiente.
+- La herramienta `create_pr` usa el token de app y da 404 en repos nuevos; en ese
+  caso hay que abrir el PR por API con `GH_PAT`.
+- Un PR desde una rama sin historia comun con `main` falla con 422: hay que
+  `git rebase origin/main` (o crear `main` desde el mismo commit) antes.
+- La vista previa social (1280x640) no se puede subir por API: se genera con
+  `.build/make_social_preview.py` y se sube a mano en
+  *Settings -> Social preview*.
