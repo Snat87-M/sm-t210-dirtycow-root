@@ -1,0 +1,11 @@
+# Imagenes grandes y paquetes regenerables (ver README para reconstruirlos)
+dist/*.tar
+dist/*.tar.md5
+dist/boot-marker.img
+dist/boot-odintest.img
+dist/recovery-TWRP-2.8.1.0-lt02wifi-r3.img
+# Respaldos con datos de identidad: NUNCA al repo
+dist/efs.img
+dist/nvm.img
+dist/p10*.bin
+dist/p10*.img

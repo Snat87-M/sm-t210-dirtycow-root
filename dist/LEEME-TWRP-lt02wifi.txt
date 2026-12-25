@@ -1,0 +1,125 @@
+# TWRP 2.8.1.0 - SM-T210 / lt02wifi
+
+## REVISION 4 (importante)
+
+Los paquetes anteriores tenian dentro del tar un archivo llamado
+`recovery-TWRP-2.8.1.0-lt02wifi-rX.img`. Odin decide la particion por EL NOMBRE
+DEL ARCHIVO DENTRO DEL TAR, no por la casilla. Con ese nombre Odin 3.07 respondia
+`PASS!` sin escribir nada y 3.10.7 daba `FAIL`.
+
+Usa ahora:
+
+* `twrp-recovery-r4.tar.md5`  (o `twrp-recovery-r4.tar` si el md5 molesta)
+* dentro va `recovery.img`, que es lo que Odin mapea a la particion RECOVERY
+
+Misma imagen, mismo sha256: 2a0ea68c5f37e5374839bacbea7d5795d539e6ab06915c44640acae4d34ef68f
+
+## COMBINACION DE TECLAS (lo que preguntaste)
+
+Entrar a recovery en el Tab 3 7.0:
+
+1. Apagar **completamente**. Desconectado del USB y del cargador.
+2. Mantener apretado **Volumen ARRIBA + Home + Power** a la vez, sin soltar.
+3. Al aparecer el logo Samsung, soltar **solo Power** y seguir apretando
+   **Vol Up + Home** dos o tres segundos mas.
+4. Suelta todo: debe salir TWRP.
+
+Por que a veces "no entra" o entra al stock:
+
+* Con el cable USB puesto, muchos equipos arrancan normal y se saltan el combo.
+* Si sueltas las tres teclas en el logo, entra al sistema.
+* Si estaba conectado al cargador, el equipo puede estar en modo carga y no
+  apagado de verdad: manten Power 10 s hasta que la pantalla quede negra.
+* Si el combo te lleva al **recovery stock**, el combo funciono: lo que pasa es
+  que la particion de recovery ya habia sido restaurada a stock por Android
+  (ver abajo). No es que el combo este mal.
+
+Comando alternativo sin botones (con Android encendido y depuracion USB activa):
+
+    adb reboot recovery
+
+Entra directo al recovery sin pelear con el tiempo de las teclas.
+
+## Por que volvia el recovery stock
+
+    /system/etc/install-recovery.sh       1590 bytes
+    /system/recovery-from-boot.p          4734422 bytes
+
+`install-recovery.sh` corre **durante el arranque normal de Android** y reescribe
+la particion de recovery con `recovery-from-boot.p`. Si Odin tiene marcado
+`Auto Reboot`, al terminar el flasheo el equipo arranca Android y en ese mismo
+arranque te borra TWRP. Despues entras con el combo y ves el recovery stock.
+
+Regla de oro: **despues de `PASS!` no dejes que arranque Android.** Apaga
+(Power 10 s) y entra al recovery directo.
+
+## Truco automatico incluido en esta revision (r3)
+
+Se agrego al ramdisk un servicio de arranque:
+
+    /sbin/twrp-fix-restore.sh
+
+Cada vez que TWRP arranca, monta `/system` en solo lectura, y si encuentra
+
+    /system/recovery-from-boot.p
+    /system/etc/install-recovery.sh
+
+los renombra a `.bak` y vuelve a desmontar. O sea: la primera vez que logres
+entrar a TWRP, la restauracion queda desactivada **para siempre**, sin que
+toques el explorador de archivos.
+
+No borra nada: solo renombra, y queda registrado en `/tmp/twrp-fixrestore.log`.
+
+Para comprobarlo, en TWRP: `Advanced` -> `Terminal Command`:
+
+    cat /tmp/twrp-fixrestore.log
+    ls -l /system/recovery-from-boot.p*
+
+Si el log no existe todavia, es que /system no se pudo montar en ese arranque:
+en ese caso hazlo a mano (Mount -> System, luego Advanced -> File Manager).
+
+## Flasheo con Odin
+
+1. Drivers Samsung USB + Odin3 v3.09. Cierra Kies / Smart Switch.
+2. Tablet apagada -> **Vol Down + Home + Power** -> confirma con **Vol Up**.
+3. Odin debe mostrar `Added!!`.
+4. `TWRP-2.8.1.0-lt02wifi-odin-r3.tar.md5` en **PDA** (o **AP**).
+5. **DESMARCA `Auto Reboot`**.
+6. `Start` -> `PASS!`.
+7. Power 10 s hasta pantalla negra. No dejes que arranque Android.
+8. **Vol Up + Home + Power** segun la seccion de arriba.
+
+## Root sin internet
+
+`Reboot` -> `System` -> acepta instalar SuperSU (viene dentro del ramdisk).
+
+## Antes de flashear
+
+`Backup` -> **EFS** y **NVM** a la microSD.
+
+## Datos tecnicos
+
+| Dato | Valor |
+|---|---|
+| Version TWRP | 2.8.1.0 |
+| Arbol | gr8nole/android_device_samsung_lt02wifi (CM11) |
+| Fuente recovery | omnirom/android_bootable_recovery, rama android-4.4 |
+| Kernel | 3.4.5 (asasoft/lt02wifi-kk-kernel, defconfig pxa986_lt02) |
+| Base / offsets | 0x10000000 / kernel 0x10008000 / ramdisk 0x11000000 / tags 0x10000100 |
+| Pagina | 2048 |
+| cmdline | `androidboot.hardware=pxa988` |
+| Tamano | 7.292.928 bytes |
+
+Particiones reales: SBL p5, EFS p6, MODEM p8, KERNEL p9, RECOVERY p10,
+MISC p11, NVM p12, SYSTEM p14, CACHE p15, HIDDEN p16, USER p17.
+
+## Si algo sale mal
+
+* Firmware stock completo de SM-T210 con Odin restaura todo.
+* `FAIL!`: otro cable / puerto USB 2.0 / Odin 3.07.
+* Pantalla girada 90 grados: TWRP 2.8 no soporta rotacion (habria que parchear
+  graphics.c y recompilar).
+
+## Verificacion
+
+    sha256sum -c SHA256SUMS.txt
