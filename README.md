@@ -1,76 +1,182 @@
-# SM-T210 (lt02wifi) — root real en Android 4.4.2 BPA1 sin flashear nada
+# SM-T210 (lt02wifi) — root real en Android 4.4.2 sin Odin ni recovery
 
-Registro técnico de una sesión de trabajo sobre una **Samsung Galaxy Tab 3 7.0 WiFi
-(SM-T210, lt02wifi)**, Android 4.4.2 `KOT49H.T210XXBPA1`, kernel
-`3.4.5-6996401` (`user_low_ship`, SELinux *Enforcing*, sin root).
+![Device](https://img.shields.io/badge/Device-Samsung%20Galaxy%20Tab%203%207.0%20SM--T210-blue)
+![Android](https://img.shields.io/badge/Android-4.4.2%20KOT49H.T210XXBPA1-green)
+![CVE](https://img.shields.io/badge/CVE--2016--5195-Dirty%20COW-red)
+![SELinux](https://img.shields.io/badge/SELinux-Enforcing%20%E2%86%92%20unconfineddomain-orange)
+![TWRP](https://img.shields.io/badge/TWRP-2.8.1.0%20r5-brightgreen)
+![License](https://img.shields.io/badge/License-MIT-lightgrey)
 
-## Resultado
+> **ES** — Cómo se obtuvo **root real (`uid=0`)** en una Galaxy Tab 3 7.0 WiFi con
+> Android 4.4.2, build `user_low_ship`, SELinux *Enforcing*, **sin Odin, sin
+> recovery personalizado y sin desbloquear el bootloader**: Dirty COW para
+> sobrescribir `/system/bin/dumpstate` y `ctl.start dumpstate` para que `init` lo
+> ejecute como root dentro de `unconfineddomain`. Incluye el TWRP 2.8.1.0
+> compilado con el kernel stock exacto y el diagnóstico de por qué esta unidad
+> concreta no puede retener nada en su eMMC.
+>
+> **EN** — How to get **real root (`uid=0`)** on a Galaxy Tab 3 7.0 WiFi running
+> Android 4.4.2 (`user_low_ship`, SELinux *Enforcing*) **without Odin, without a
+> custom recovery and without unlocking the bootloader**: Dirty COW to overwrite
+> `/system/bin/dumpstate`, then `ctl.start dumpstate` so `init` executes it as root
+> inside `unconfineddomain`. Ships a TWRP 2.8.1.0 built against the exact stock
+> kernel, plus the diagnosis of why this specific unit cannot persist anything to
+> its eMMC.
 
-| Objetivo | Estado |
+## TL;DR
+
+| | |
 |---|---|
-Recovery TWRP 2.8.1.0 compilado y empaquetado | ✅ `dist/recovery-TWRP-2.8.1.0-lt02wifi-r5.img` |
-Root `uid=0` en dominio `u:r:init:s0` sin Odin ni recovery | ✅ verificado |
-Diagnóstico de la eMMC | ✅ agotada (`PERM_WRITE_PROTECT=1`), nada persiste |
-Instalar TWRP/CM11 | ❌ imposible por hardware |
+**Dispositivo** | Samsung Galaxy Tab 3 7.0 WiFi · `SM-T210` · `lt02wifi` · SoC Marvell PXA988 |
+**Firmware** | `KOT49H.T210XXBPA1` · kernel `3.4.5-6996401` · `user_low_ship` |
+**Root** | ✅ `uid=0`, dominio `u:r:init:s0`, sin flashear nada |
+**Recovery** | ✅ TWRP 2.8.1.0 compilado (`dist/recovery-TWRP-2.8.1.0-lt02wifi-r5.img`) |
+**Instalar ROM** | ❌ imposible en esta unidad: la eMMC no programa bloques |
 
-## Cadena de escalada (probada en el equipo)
+## La cadena
 
-1. **`dirtycow3`** — CVE-2016-5195 con la carrera real de dos hilos
-   (`madvise(MADV_DONTNEED)` + `write()` a `/proc/self/mem`) y verificación por
-   relectura. La variante de un solo hilo no funciona; con la carrera gana en ~1 s.
-2. **Objetivo**: `/system/bin/dumpstate` (50.516 B, 0755 `root:shell`, binario real).
-3. **Disparador**: `setprop ctl.start dumpstate`. La tabla `control_perms` del
-   binario `init` permite a **AID_SHELL** controlar `dumpstate` y `ril-daemon`.
-4. **Por qué da root**: `service dumpstate` no declara `user` (root) y **no existe
-   `type_transition init -> dumpstate_exec`**, así que el proceso se queda en
-   `u:r:init:s0`, incluido en `unconfineddomain`, que tiene
-   `allow unconfineddomain dev_type:blk_file write` (la eMMC es
-   `type block_device, dev_type`).
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│ 1. dirtycow3 (CVE-2016-5195)                                         │
+│    carrera de 2 hilos: madvise(MADV_DONTNEED) + write(/proc/self/mem)│
+│    objetivo: /system/bin/dumpstate   (50.516 B, 0755, binario real)  │
+└───────────────────────────────┬──────────────────────────────────────┘
+                                │  página modificada en el page cache
+┌───────────────────────────────▼──────────────────────────────────────┐
+│ 2. setprop ctl.start dumpstate                                       │
+│    control_perms[] del binario init permite a AID_SHELL controlarlo  │
+└───────────────────────────────┬──────────────────────────────────────┘
+                                │  init hace fork+exec como root
+┌───────────────────────────────▼──────────────────────────────────────┐
+│ 3. service dumpstate  →  sin `user`  →  uid 0                        │
+│    sin type_transition init → dumpstate_exec                         │
+│    ⇒ el proceso se queda en u:r:init:s0                              │
+└───────────────────────────────┬──────────────────────────────────────┘
+                                │  init ∈ unconfineddomain
+┌───────────────────────────────▼──────────────────────────────────────┐
+│ 4. allow unconfineddomain dev_type:blk_file write                    │
+│    type block_device, dev_type  ⇒  acceso a /dev/block/mmcblk0p10    │
+└──────────────────────────────────────────────────────────────────────┘
+```
 
-Todo vive en RAM: el primer reinicio devuelve `dumpstate` a su estado original.
+Evidencia real del payload ejecutado en el equipo:
+
+```
+ctx=u:r:init:s0
+euid=0
+img_fd=3
+p10_fd=4
+escritos=7294976
+FIN
+```
+
+## Por qué funciona
+
+En Android 4.4 los permisos de propiedades **no** los decide SELinux sino una tabla
+en `init`: `property_perms[]` compara el **uid** del llamante. Por eso
+`setprop persist.sys.*` falla como `shell` aunque `shell` sea
+`unconfineddomain` — el bloqueo es de uid, no de política.
+
+Pero `check_control_perms()` es distinto: consulta `control_perms[]`, donde
+`dumpstate` está autorizado para `AID_SHELL`. Es decir, **el shell puede arrancar
+un servicio root**, y `dumpstate` no declara `user` ni tiene transición de
+dominio, así que hereda el contexto de `init` (que es `unconfineddomain`).
+
+La conclusión práctica: en este firmware, la superficie de ataque realista no son
+las propiedades de sistema, sino **los servicios `disabled` que el shell puede
+arrancar**.
+
+## Reproducir
+
+```bash
+# 1. herramientas
+adb push dist/dirtycow3_arm /data/local/tmp/dirtycow3
+adb push dist/root_exec    /data/local/tmp/root_exec
+adb push dist/cmd.sh       /data/local/tmp/cmd.sh
+adb shell chmod 755 /data/local/tmp/dirtycow3 /data/local/tmp/root_exec /data/local/tmp/cmd.sh
+
+# 2. sobrescribir el binario en RAM y disparar el servicio
+adb shell /data/local/tmp/dirtycow3 /system/bin/dumpstate /data/local/tmp/root_exec 120
+adb shell setprop ctl.stop dumpstate
+adb shell setprop ctl.start dumpstate
+
+# 3. resultado (cmd.sh se ejecuta como root)
+adb shell /system/bin/sleep 8
+adb pull /data/local/tmp/cmd.out
+```
+
+`root_exec` lanza `/system/bin/sh /data/local/tmp/cmd.sh` con `setuid(0)`; edita
+ese script para ejecutar lo que necesites como root. Todo vive en **RAM**: el
+primer reinicio devuelve `dumpstate` a su estado original.
+
+Para el recovery, con root activo:
+
+```bash
+adb push dist/recovery-TWRP-2.8.1.0-lt02wifi-r5.img /data/local/tmp/twrp.img
+adb shell /data/local/tmp/dirtycow3 /system/bin/dumpstate /data/local/tmp/root_exec 120
+adb shell setprop ctl.start dumpstate   # cmd.sh hace: dd if=twrp.img of=/dev/block/mmcblk0p10
+adb reboot recovery
+```
 
 ## Vectores descartados (con el dato que lo demuestra)
 
 | Vector | Por qué no |
 |---|---|
-`persist.sys.*` / `ro.*` vía `setprop` | Tabla `property_perms` del init exige AID_SYSTEM (`persist.sys.`) o es inmutable (`ro.`) |
-`service.adb.root` → `restart adbd` | El trigger solo existe en `init_charging.rc` y `lpm.rc`, no importados en arranque normal |
-`/sbin/adbd` (servicio root, `class core`) | `ls /sbin` da *Permission denied*; no se puede `mmap` |
-`core_pattern` | Vale `core`, no `|/system/bin/debuggerd`, así que el kernel no ejecuta nada como root |
-`/data/local.prop` | El binario `init` no contiene esa cadena |
+`persist.sys.*`, `ro.*` por `setprop` | `property_perms[]` exige `AID_SYSTEM` o es inmutable |
+`service.adb.root` → `restart adbd` | el trigger solo existe en `init_charging.rc` y `lpm.rc`, no importados en arranque normal |
+`/sbin/adbd` (servicio root) | `ls /sbin` → *Permission denied*, no se puede `mmap` |
+`core_pattern` | vale `core`, no `\|/system/bin/debuggerd` |
+`/data/local.prop` | el binario `init` no contiene esa cadena |
 `run-as` | `-rwxr-x--- root shell`, **sin setuid** |
-`service console /system/bin/sh` | Depende de `ro.debuggable=1` (propiedad `ro.`) |
-`/system/bin/umount` (`exec` desde init) | Es symlink a `toolbox`; sobrescribirlo rompe todos los applets |
-`mainlog`/`radiolog` (`logcat`) | Corren como `user radio`, sin acceso a dispositivos de bloque |
-`fsck_msdos` vía tarjeta SD | Requiere microSD |
+`service console /system/bin/sh` | depende de `ro.debuggable=1` |
+`/system/bin/umount` (exec desde init) | es symlink a `toolbox`; sobrescribirlo rompe todos los applets |
+`mainlog` / `radiolog` | `user radio`, sin acceso a `blk_file` |
+`fsck_msdos` vía vold | requiere microSD |
+`sgdisk`, `mkdosfs` | no existen en este firmware |
 
 ## Diagnóstico de la eMMC
 
-- CSD `d02701320f5903fff6dbffef8e406000`: byte 14 = `0x60` → bit 13
-  (`PERM_WRITE_PROTECT`) en 1 (una CSD sana lleva byte 14 = `0x40`).
-- Odin reporta `RES OK` + `succeed 1` al escribir p9/p10 y el contenido no cambia
-  (probado con `boot.img` con marcadores: `ro.odin.test`, `mkdir /dev/odintest`,
-  `write /proc/sys/kernel/hostname` — ninguno apareció).
-- `dd` desde root a `/dev/block/mmcblk0p10`: escribe 7.294.976 B y el MD5 de la
-  relectura inmediata **no coincide ni con la imagen ni con el recovery stock**, y
-  cambia entre intentos. Releer 4 KB tarda 21 ms (195 KB/s) frente a 33 MB/s de
-  escritura → reintentos del driver MMC.
-- Todo `/data` se pierde en cada reinicio.
+La unidad estudiada no puede instalar recovery ni ROM porque su memoria está
+agotada. Evidencia:
+
+| Prueba | Resultado |
+|---|---|
+CSD | `d02701320f5903fff6dbffef8e406000` → byte 14 = `0x60` → **`PERM_WRITE_PROTECT=1`** (sana: `0x40`) |
+Odin a p9/p10 | `RES OK`, `succeed 1`, y el contenido **no cambia** (probado con marcadores en `boot.img`) |
+`dd` desde root a p10 | 7.294.976 B escritos, relectura inmediata con MD5 distinto **y variable entre intentos** |
+Velocidad de relectura | 4 KB en 21 ms (195 KB/s) frente a 33 MB/s de escritura → reintentos del driver MMC |
+`/data` | se pierde completo en cada reinicio |
 
 Conclusión: solo cambio de eMMC (reballing) o de placa base. Los respaldos que
-importan son `efs.img` (p6) y `nvm.img` (p12), y se pierden en el primer reinicio.
+importan son `p6` (EFS: IMEI/MAC) y `p12` (NVM), y se pierden en el primer
+reinicio — hay que sacarlos al PC en el mismo arranque.
 
 ## Estructura
 
-- `dist/` — artefactos: `dirtycow3_arm`, `root_exec`, `root_payload{,2}`, `setprop2`,
-  `su_payload`, `cmd.sh`, `cmd2.sh`, `chunks.sh`, `SHA256SUMS.txt`, imagen TWRP r5.
-- `.build/` — fuentes y scripts: `dirtycow3.c`, `root_exec.c`, `root_payload2.c`,
-  `setprop2.c`, `patch_ramdisk.py` (parseo/reescritura de cpio newc y del
-  boot image), `build_r5.py`, `build_marker.py`, `build_odintest.py`.
-- `AGENTS.md` — notas internas de las revisiones y del diagnóstico.
+```
+.build/   fuentes y utilidades
+          dirtycow{,2,3}.c   variantes del exploit (solo la de 2 hilos gana)
+          root_exec.c        payload que ejecuta /data/local/tmp/cmd.sh como root
+          root_payload{,2}.c payloads de dd con verificacion
+          setprop2.c         cliente directo de property_service (fallback)
+          patch_ramdisk.py   parseo/reescritura de cpio newc y del boot image
+          build_r3.py build_r5.py build_marker.py build_odintest.py
+dist/     artefactos listos para usar
+          dirtycow3_arm root_exec root_payload{,2} setprop2 su_payload
+          cmd.sh cmd2.sh chunks.sh flash_twrp.sh norestore.sh
+          recovery-TWRP-2.8.1.0-lt02wifi-r5.img   (7.294.976 B)
+          SHA256SUMS.txt
+AGENTS.md notas de las revisiones y del diagnostico
+```
 
-## Aviso
+## Créditos y licencia
 
-Documentación de un trabajo sobre un equipo propio, con fines de diagnóstico y
-recuperación. El material de respaldo de identidad (`efs.img`, `nvm.img`) no se
-incluye nunca en el repositorio.
+- **Dirty COW** — CVE-2016-5195, descubierto por Phil Oester; publicación original
+  de la técnica por *timwr / cubeundcube* y el PoC de referencia de la comunidad.
+- **TWRP** — Team Win Recovery Project, GPLv3. La imagen de `dist/` es una
+  compilación para `lt02wifi` que **contiene el kernel stock de Samsung**; ambas
+  partes conservan sus licencias originales.
+- **Este repositorio** (scripts, payloads, documentación) — MIT, ver `LICENSE`.
+
+Trabajo realizado sobre un equipo propio con fines de diagnóstico y recuperación.
+No se incluye ningún dato de identidad del dispositivo.
